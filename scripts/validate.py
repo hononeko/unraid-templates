@@ -13,6 +13,10 @@ RAW_BASE = "https://raw.githubusercontent.com/hononeko/unraid-templates/main/"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 HTML_TAG_RE = re.compile(r"<[A-Za-z/][^>]*>")
 WEBUI_PORT_RE = re.compile(r"\[PORT:(\d+)\]")
+RESTART_FLAG_RE = re.compile(r"(^|\s)--restart(\s|=|$)")
+
+VALID_CONFIG_TYPES = {"Port", "Path", "Variable", "Label", "Device"}
+VALID_DISPLAY_VALUES = {"always", "advanced", "always-hide", "advanced-hide"}
 
 
 def fail(errors: list[str]) -> int:
@@ -29,6 +33,13 @@ def check_repo_asset(url: str, label: str, errors: list[str]) -> None:
     asset = REPO_ROOT / rel
     if not asset.is_file():
         errors.append(f"{label} references missing repo file: {rel}")
+
+
+def check_plain_single_line(value: str, label: str, errors: list[str]) -> None:
+    if HTML_TAG_RE.search(value):
+        errors.append(f"{label} must be plain text only (HTML tags detected)")
+    if "\r" in value or "\n" in value:
+        errors.append(f"{label} must not contain manual hard line breaks")
 
 
 def validate_profile(errors: list[str]) -> None:
@@ -65,7 +76,7 @@ def validate_template(path: pathlib.Path, errors: list[str]) -> None:
         return
 
     if root.tag != "Container" or root.attrib.get("version") != "2":
-        errors.append(f"{rel} must have root <Container version=\"2\">")
+        errors.append(f'{rel} must have root <Container version="2">')
 
     name = (root.findtext("Name") or "").strip()
     if not NAME_RE.match(name):
@@ -78,15 +89,27 @@ def validate_template(path: pathlib.Path, errors: list[str]) -> None:
     overview = root.findtext("Overview") or ""
     if not overview.strip():
         errors.append(f"{rel} must define a non-empty <Overview>")
-    if HTML_TAG_RE.search(overview):
-        errors.append(f"{rel} <Overview> must be plain text only (HTML tags detected)")
-    if "\r" in overview or "\n" in overview:
-        errors.append(f"{rel} <Overview> must not contain manual hard line breaks")
+    check_plain_single_line(overview, f"{rel} <Overview>", errors)
+
+    requires = root.findtext("Requires")
+    if requires is not None and requires.strip():
+        check_plain_single_line(requires, f"{rel} <Requires>", errors)
 
     support = (root.findtext("Support") or "").strip()
     project = (root.findtext("Project") or "").strip()
     if not support or not project:
         errors.append(f"{rel} must define both <Support> and <Project>")
+
+    categories = (root.findtext("Category") or "").split()
+    if not categories:
+        errors.append(f"{rel} must define at least one <Category>")
+    for category in categories:
+        if category.startswith("Status:"):
+            errors.append(f"{rel} <Category> must not use legacy Status:* tag {category!r} (use <Beta> if needed)")
+
+    extra_params = (root.findtext("ExtraParams") or "").strip()
+    if RESTART_FLAG_RE.search(extra_params):
+        errors.append(f"{rel} <ExtraParams> must not include --restart (conflicts with Unraid Auto-Start)")
 
     template_url = (root.findtext("TemplateURL") or "").strip()
     expected_template_url = f"{RAW_BASE}{rel}"
@@ -100,18 +123,45 @@ def validate_template(path: pathlib.Path, errors: list[str]) -> None:
         check_repo_asset(icon, f"{rel} <Icon>", errors)
 
     port_targets: set[str] = set()
+    seen_targets: set[tuple[str, str]] = set()
     for idx, cfg in enumerate(root.findall("Config"), start=1):
         cfg_name = cfg.attrib.get("Name", f"#{idx}")
         cfg_type = cfg.attrib.get("Type", "")
+        display = cfg.attrib.get("Display", "")
         target = cfg.attrib.get("Target", "")
+        default_val = cfg.attrib.get("Default", "")
+        text_val = (cfg.text or "").strip()
+
+        if cfg_type not in VALID_CONFIG_TYPES:
+            errors.append(f"{rel} Config {cfg_name!r} has invalid Type {cfg_type!r}")
+        if display not in VALID_DISPLAY_VALUES:
+            errors.append(f"{rel} Config {cfg_name!r} has invalid Display {display!r}")
+        if "Mode" not in cfg.attrib:
+            errors.append(f"{rel} Config {cfg_name!r} must include a Mode attribute (use Mode=\"\" for variables)")
         if not target:
             errors.append(f"{rel} Config {cfg_name!r} is missing Target")
+        else:
+            key = (cfg_type, target)
+            if key in seen_targets:
+                errors.append(f"{rel} duplicate Config for Type={cfg_type!r} Target={target!r}")
+            seen_targets.add(key)
+
         if cfg_type == "Port":
             port_targets.add(target)
+
+        if cfg_type in {"Port", "Path"} and "|" not in default_val and text_val:
+            errors.append(
+                f"{rel} non-dropdown {cfg_type} Config {cfg_name!r} should be self-closing and rely on Default "
+                "(avoids interfering with Community Apps default appdata rewriting)"
+            )
+
+        if "|" in default_val and text_val:
+            choices = default_val.split("|")
+            if text_val not in choices:
+                errors.append(f"{rel} dropdown Config {cfg_name!r} value {text_val!r} not in Default choices {choices}")
+
         if cfg.attrib.get("Mask", "").lower() == "true":
-            default_val = (cfg.attrib.get("Default") or "").strip()
-            text_val = (cfg.text or "").strip()
-            if default_val or text_val:
+            if default_val.strip() or text_val:
                 errors.append(f"{rel} masked secret Config {cfg_name!r} must not hardcode a default or value")
 
     webui = (root.findtext("WebUI") or "").strip()
