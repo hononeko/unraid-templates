@@ -25,8 +25,10 @@ jobs:
 
       - name: Validate XML syntax (xmllint)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libxml2-utils
+          if ! command -v xmllint >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq libxml2-utils
+          fi
           xmllint --noout ca_profile.xml templates/*.xml
 
       - name: Validate Community Apps template contracts

@@ -25,7 +25,9 @@ Official [Unraid Community Apps](https://unraid.net/community/apps) template rep
 5. Open the WebUI (`http://<unraid-ip>:8080`), create the initial admin account, and connect your **Plex**, **Jellyfin**, **Silo**, **Navidrome/OpenSubsonic**, or **Dispatcharr** servers under **Admin → Servers**.
 
 > [!NOTE]
-> **SQLite backups over SMB:** Miru writes hot backups under `/data/backups` with owner-only `0700`/`0600` permissions (`99:100`). Download backup archives directly from **Admin → Backups** in Miru's WebUI (or configure encrypted off-site S3/R2/B2 backups there).
+> - **SQLite backups over SMB:** Miru writes hot backups under `/data/backups` with owner-only `0700`/`0600` permissions (`99:100`). Download backup archives directly from **Admin → Backups** in Miru's WebUI (or configure encrypted off-site S3/R2/B2 backups there).
+> - **Distroless container (no shell):** Miru runs on a hardened shell-less Distroless image, so Unraid's **Console** button will not open a shell—use Unraid's **Logs** view for diagnostics.
+> - **Memory ergonomics:** Miru bounds JVM heap ergonomics automatically (`32 MiB` initial, `512 MiB` max on hosts without a container memory limit); add `--memory=1g` (or similar) to **Extra Parameters** only if you want a hard Docker container limit.
 
 ## Local Validation
 
