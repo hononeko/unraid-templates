@@ -27,7 +27,7 @@ Official [Unraid Community Apps](https://unraid.net/community/apps) template rep
 > [!NOTE]
 > - **SQLite backups over SMB:** Miru writes hot backups under `/data/backups` with owner-only `0700`/`0600` permissions (`99:100`). Download backup archives directly from **Admin → Backups** in Miru's WebUI (or configure encrypted off-site S3/R2/B2 backups there).
 > - **Distroless container (no shell):** Miru runs on a hardened shell-less Distroless image, so Unraid's **Console** button will not open a shell—use Unraid's **Logs** view for diagnostics.
-> - **Optional memory cap on high-RAM hosts:** On Unraid servers with 64+ GiB RAM and no container memory limit, you can append `--memory=1g` (or `--memory=2g`) to **Extra Parameters** to keep JVM heap ergonomics tightly bounded.
+> - **Memory ergonomics:** Miru bounds JVM heap ergonomics automatically (`32 MiB` initial, `512 MiB` max on hosts without a container memory limit); add `--memory=1g` (or similar) to **Extra Parameters** only if you want a hard Docker container limit.
 
 ## Local Validation
 
